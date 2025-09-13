@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Car Dodging Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* Custom CSS for the game */
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #014ce2; /* Dark background */
+            margin: 0;
+            overflow: hidden; /* Prevent scrolling */
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #2d3748; /* Slightly lighter dark for container */
+            border-radius: 1rem; /* Rounded corners */
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 10px 20px rgba(0, 0, 0, 0.2);
+            position: relative; /* For absolute positioning of messages */
+            max-width: 95vw; /* Ensure responsiveness */
+            max-height: 95vh;
+            overflow: hidden; /* Hide any overflow from 3D scene */
+        }
+
+        canvas {
+            display: block;
+            touch-action: none; /* Disable default touch actions like scrolling/zooming */
+            border-radius: 0.5rem;
+            background-color: #38a169; /* Fallback background for canvas */
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-top: 1rem;
+            color: #e2e8f0; /* Light text color */
+            font-size: 1.25rem;
+            font-weight: bold;
+            z-index: 1; /* Ensure info is above canvas */
+        }
+
+        .game-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 1.5rem 2.5rem;
+            border-radius: 1rem;
+            text-align: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+            z-index: 10;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 10px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        .game-message button {
+            background-color: #4299e1; /* Blue button */
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-size: 1.2rem;
+            margin-top: 1rem;
+            transition: background-color 0.3s ease, transform 0.2s ease;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .game-message button:hover {
+            background-color: #3182ce; /* Darker blue on hover */
+            transform: translateY(-2px);
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 1rem;
+            margin-top: 1rem;
+            width: 100%;
+            z-index: 1; /* Ensure controls are above canvas */
+        }
+
+        .control-button {
+            background-color: #ed8936; /* Orange button */
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-size: 1.2rem;
+            transition: background-color 0.3s ease, transform 0.2s ease;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            flex: 1; /* Make buttons take equal width */
+            max-width: 150px; /* Limit button width */
+        }
+
+        .control-button:hover {
+            background-color: #dd6b20; /* Darker orange on hover */
+            transform: translateY(-2px);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 600px) {
+            .game-container {
+                padding: 1rem;
+            }
+            .game-info {
+                font-size: 1rem;
+            }
+            .game-message {
+                font-size: 1.2rem;
+                padding: 1rem 1.5rem;
+            }
+            .game-message button, .control-button {
+                font-size: 1rem;
+                padding: 0.6rem 1.2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="game-info">
+            <div id="score">Score: 0</div>
+            <div id="highScore">High Score: 0</div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Game Over / Start Message -->
+        <div id="gameMessage" class="game-message hidden">
+            <p id="messageText"></p>
+            <button id="startButton">Start Game</button>
+        </div>
+
+        <div class="controls">
+            <button id="leftButton" class="control-button">Left</button>
+            <button id="jumpButton" class="control-button">Jump</button>
+            <button id="rightButton" class="control-button">Right</button>
+        </div>
+    </div>
+
+    <script type="module">
+        // Import necessary Three.js components (though for CDN, they are global)
+        // For local development with modules, you'd typically import them like this:
+        // import * as THREE from 'three';
+
+        // Get canvas and UI elements
+        const canvas = document.getElementById('gameCanvas');
+        const scoreDisplay = document.getElementById('score');
+        const highScoreDisplay = document.getElementById('highScore');
+        const gameMessage = document.getElementById('gameMessage');
+        const messageText = document.getElementById('messageText');
+        const startButton = document.getElementById('startButton');
+        const leftButton = document.getElementById('leftButton');
+        const rightButton = document.getElementById('rightButton');
+        const jumpButton = document.getElementById('jumpButton');
+
+        // --- Three.js Setup ---
+        let scene, camera, renderer;
+        let playerCar3D;
+        const enemyCars3D = [];
+        const roadLines3D = [];
+
+        // Game settings (adapted for 3D)
+        const GAME_WIDTH_3D = 100; // Represents the width of the playable area in 3D units
+        const GAME_HEIGHT_3D = 1; // Road thickness, not vertical game height
+        const GAME_DEPTH_3D = 1000; // How far the road extends into the scene
+
+        const PLAYER_CAR_WIDTH = 5;
+        const PLAYER_CAR_HEIGHT = 3;
+        const PLAYER_CAR_DEPTH = 8; // Length of the car
+
+        const ENEMY_CAR_WIDTH = 5;
+        const ENEMY_CAR_HEIGHT = 3;
+        const ENEMY_CAR_DEPTH = 8;
+
+        const INITIAL_PLAYER_SPEED_X = 0.5; // Horizontal movement speed
+        const INITIAL_ENEMY_SPEED_Z = 0.8; // Speed at which enemies move towards the camera
+
+        const ENEMY_SPAWN_INTERVAL = 1000; // Milliseconds
+        const SCORE_INCREMENT_INTERVAL = 100; // Milliseconds
+
+        // Jump specific settings
+        const JUMP_FORCE = 10; // Initial upward velocity for jump
+        const GRAVITY = -0.5; // Downward acceleration (negative for y-axis in Three.js)
+
+        let playerCar = {}; // Simplified object to hold game state for player car
+        let score = 0;
+        let highScore = localStorage.getItem('carGameHighScore3D') || 0;
+        let gameRunning = false;
+        let animationFrameId;
+        let lastEnemySpawnTime = 0;
+        let lastScoreIncrementTime = 0;
+        let currentEnemySpeedZ = INITIAL_ENEMY_SPEED_Z;
+        let currentPlayerSpeedX = INITIAL_PLAYER_SPEED_X;
+
+        // Player car jump state
+        let isJumping = false;
+        let playerCarDy = 0; // Vertical velocity for jumping
+        let initialPlayerCarY = 0; // To reset player car to original Y position after jump
+
+        // Camera control variables
+        let isMouseDown = false;
+        let mouseX = 0, mouseY = 0;
+        let cameraRotationX = Math.PI / 8; // Initial tilt down
+        let cameraRotationY = 0;
+        const CAMERA_ROTATION_SPEED = 0.005;
+
+        // --- Game Initialization and Setup ---
+        function initThreeJS() {
+            // Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x38a169); // Road color as background
+
+            // Camera
+            camera = new THREE.PerspectiveCamera(75, canvas.width / canvas.height, 0.1, 2000);
+            camera.position.set(0, 15, 50); // Position camera behind and slightly above the player
+            camera.lookAt(0, 0, 0); // Look at the origin initially
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(window.innerWidth * 0.4, window.innerHeight * 0.8); // Responsive sizing
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040); // Soft white light
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(0, 50, 100);
+            scene.add(directionalLight);
+
+            // Road
+            const roadGeometry = new THREE.PlaneGeometry(GAME_WIDTH_3D, GAME_DEPTH_3D);
+            const roadMaterial = new THREE.MeshLambertMaterial({ color: 0x4a5568 }); // Dark gray road
+            const road = new THREE.Mesh(roadGeometry, roadMaterial);
+            road.rotation.x = -Math.PI / 2; // Rotate to be flat on the XZ plane
+            road.position.y = -PLAYER_CAR_HEIGHT / 2; // Position slightly below cars
+            road.position.z = -GAME_DEPTH_3D / 2 + 50; // Extend behind the player
+            scene.add(road);
+
+            // Player Car 3D Model (simple box for now)
+            const playerGeometry = new THREE.BoxGeometry(PLAYER_CAR_WIDTH, PLAYER_CAR_HEIGHT, PLAYER_CAR_DEPTH);
+            const playerMaterial = new THREE.MeshLambertMaterial({ color: 0x4299e1 }); // Blue
+            playerCar3D = new THREE.Mesh(playerGeometry, playerMaterial);
+            scene.add(playerCar3D);
+
+            // Initial camera rotation application
+            updateCameraRotation();
+
+            // Handle window resizing
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        function onWindowResize() {
+            canvas.width = window.innerWidth * 0.4;
+            canvas.height = window.innerHeight * 0.8;
+            camera.aspect = canvas.width / canvas.height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(canvas.width, canvas.height);
+        }
+
+        function initializeGame() {
+            // Reset player car position
+            playerCar3D.position.set(0, 0, 0); // Center, on the road, at z=0 (relative to camera)
+            playerCar = {
+                x: playerCar3D.position.x,
+                y: playerCar3D.position.y,
+                z: playerCar3D.position.z,
+                width: PLAYER_CAR_WIDTH,
+                height: PLAYER_CAR_HEIGHT,
+                depth: PLAYER_CAR_DEPTH,
+                dx: 0 // Horizontal velocity
+            };
+            initialPlayerCarY = playerCar3D.position.y; // Store initial Y for landing
+
+            // Clear existing enemy cars from scene and array
+            enemyCars3D.forEach(car => scene.remove(car));
+            enemyCars3D.length = 0;
+
+            // Clear existing road lines from scene and array
+            roadLines3D.forEach(line => scene.remove(line));
+            roadLines3D.length = 0;
+            spawnInitialRoadLines(); // Re-spawn road lines
+
+            score = 0;
+            currentEnemySpeedZ = INITIAL_ENEMY_SPEED_Z;
+            currentPlayerSpeedX = INITIAL_PLAYER_SPEED_X;
+            isJumping = false;
+            playerCarDy = 0;
+
+            scoreDisplay.textContent = `Score: ${score}`;
+            highScoreDisplay.textContent = `High Score: ${highScore}`;
+            gameMessage.classList.add('hidden');
+        }
+
+        // --- Drawing Functions (now handled by Three.js) ---
+        function createEnemyCar() {
+            const enemyGeometry = new THREE.BoxGeometry(ENEMY_CAR_WIDTH, ENEMY_CAR_HEIGHT, ENEMY_CAR_DEPTH);
+            const enemyMaterial = new THREE.MeshLambertMaterial({ color: new THREE.Color(Math.random(), Math.random(), Math.random()) }); // Random color
+            const enemyCar = new THREE.Mesh(enemyGeometry, enemyMaterial);
+            return enemyCar;
+        }
+
+        function createRoadLine() {
+            const lineGeometry = new THREE.BoxGeometry(1, 0.1, 20); // Width, height, depth
+            const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff }); // White
+            const line = new THREE.Mesh(lineGeometry, lineMaterial);
+            line.position.y = -PLAYER_CAR_HEIGHT / 2 + 0.1; // Slightly above road surface
+            return line;
+        }
+
+        function spawnInitialRoadLines() {
+            const numLines = 20; // Number of lines to spawn initially
+            const lineSpacing = GAME_DEPTH_3D / numLines; // Spacing between lines
+
+            for (let i = 0; i < numLines; i++) {
+                const line = createRoadLine();
+                line.position.z = -GAME_DEPTH_3D / 2 + i * lineSpacing; // Position along Z
+                scene.add(line);
+                roadLines3D.push(line);
+
+                const line2 = createRoadLine(); // For the other side of the road
+                line2.position.z = -GAME_DEPTH_3D / 2 + i * lineSpacing;
+                line2.position.x = GAME_WIDTH_3D * 0.25; // Offset from center
+                scene.add(line2);
+                roadLines3D.push(line2);
+
+                const line3 = createRoadLine();
+                line3.position.z = -GAME_DEPTH_3D / 2 + i * lineSpacing;
+                line3.position.x = -GAME_WIDTH_3D * 0.25; // Offset from center
+                scene.add(line3);
+                roadLines3D.push(line3);
+            }
+        }
+
+        // --- Game Logic ---
+        function updateGame(currentTime) {
+            if (!gameRunning) {
+                renderer.render(scene, camera); // Keep rendering the static scene
+                animationFrameId = requestAnimationFrame(updateGame);
+                return;
+            }
+
+            // Update player car horizontal position
+            playerCar3D.position.x += playerCar.dx;
+            // Keep player within canvas horizontal bounds (in 3D space)
+            const halfGameWidth = GAME_WIDTH_3D / 2 - PLAYER_CAR_WIDTH / 2;
+            if (playerCar3D.position.x < -halfGameWidth) playerCar3D.position.x = -halfGameWidth;
+            if (playerCar3D.position.x > halfGameWidth) playerCar3D.position.x = halfGameWidth;
+            playerCar.x = playerCar3D.position.x; // Update playerCar state for collision
+
+            // Update player car vertical position if jumping
+            if (isJumping) {
+                playerCar3D.position.y += playerCarDy;
+                playerCarDy += GRAVITY; // Apply gravity
+
+                // Prevent car from going too high
+                if (playerCar3D.position.y > 20) { // Max jump height
+                    playerCarDy = 0;
+                }
+
+                // Check if car has landed back on the road
+                if (playerCar3D.position.y <= initialPlayerCarY) {
+                    playerCar3D.position.y = initialPlayerCarY; // Snap to ground
+                    isJumping = false;
+                    playerCarDy = 0;
+                }
+            }
+            playerCar.y = playerCar3D.position.y; // Update playerCar state for collision
+
+            // Spawn new enemy cars
+            if (currentTime - lastEnemySpawnTime > ENEMY_SPAWN_INTERVAL) {
+                spawnEnemyCar();
+                lastEnemySpawnTime = currentTime;
+            }
+
+            // Update enemy car positions and check for collisions
+            enemyCars3D.forEach((enemy, index) => {
+                enemy.position.z += currentEnemySpeedZ; // Move towards camera (increasing Z)
+
+                // Simple AABB collision detection
+                const playerBox = new THREE.Box3().setFromObject(playerCar3D);
+                const enemyBox = new THREE.Box3().setFromObject(enemy);
+
+                // Check for collision: player's bounding box intersects with enemy's bounding box
+                // Only collide if player is not significantly above the enemy
+                if (playerBox.intersectsBox(enemyBox)) {
+                    // Refined collision for jumping: if player is high enough, no collision
+                    // Check if player's bottom is significantly above enemy's top
+                    if (!(playerCar3D.position.y - PLAYER_CAR_HEIGHT / 2 > enemy.position.y + ENEMY_CAR_HEIGHT / 2 + 1)) { // +1 for a small buffer
+                        gameOver();
+                    }
+                }
+
+                // Remove enemy cars that go off screen (past the camera)
+                if (enemy.position.z > camera.position.z + 50) { // If enemy is far past the camera
+                    scene.remove(enemy);
+                    enemyCars3D.splice(index, 1);
+                }
+            });
+
+            // Move road lines
+            roadLines3D.forEach(line => {
+                line.position.z += currentEnemySpeedZ; // Move lines towards camera
+                if (line.position.z > camera.position.z + 50) { // If line is past camera, reset it
+                    line.position.z -= GAME_DEPTH_3D; // Move it back to the far end
+                }
+            });
+
+
+            // Increment score
+            if (currentTime - lastScoreIncrementTime > SCORE_INCREMENT_INTERVAL) {
+                score += 1;
+                scoreDisplay.textContent = `Score: ${score}`;
+                lastScoreIncrementTime = currentTime;
+
+                // Increase difficulty (enemy speed) over time
+                if (score % 50 === 0 && currentEnemySpeedZ < 3) { // Cap max speed
+                    currentEnemySpeedZ += 0.1;
+                }
+            }
+
+            renderer.render(scene, camera);
+            animationFrameId = requestAnimationFrame(updateGame);
+        }
+
+        function spawnEnemyCar() {
+            const enemyCar = createEnemyCar();
+            const randomX = (Math.random() - 0.5) * (GAME_WIDTH_3D - ENEMY_CAR_WIDTH); // Random X within road width
+            enemyCar.position.set(randomX, initialPlayerCarY, -GAME_DEPTH_3D / 2); // Start far down the Z-axis
+            scene.add(enemyCar);
+            enemyCars3D.push(enemyCar);
+        }
+
+        function jump() {
+            if (!isJumping) { // Only jump if not already jumping
+                isJumping = true;
+                playerCarDy = JUMP_FORCE; // Apply initial upward force
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationFrameId);
+
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('carGameHighScore3D', highScore);
+                highScoreDisplay.textContent = `High Score: ${highScore}`;
+                messageText.innerHTML = `Game Over! New High Score: ${highScore}<br>Your Score: ${score}`;
+            } else {
+                messageText.innerHTML = `Game Over!<br>Your Score: ${score}<br>High Score: ${highScore}`;
+            }
+            gameMessage.classList.remove('hidden');
+        }
+
+        function startGame() {
+            initializeGame();
+            gameRunning = true;
+            lastEnemySpawnTime = performance.now(); // Initialize spawn time
+            lastScoreIncrementTime = performance.now(); // Initialize score time
+            animationFrameId = requestAnimationFrame(updateGame);
+        }
+
+        // --- Camera Control Functions ---
+        function updateCameraRotation() {
+            // Apply rotation to camera
+            camera.rotation.y = cameraRotationY;
+            camera.rotation.x = cameraRotationX;
+            // Ensure camera always looks at the player car's Z position
+            // This is a simple way to keep the player in view while rotating
+            camera.lookAt(playerCar3D.position.x, playerCar3D.position.y, playerCar3D.position.z);
+        }
+
+        canvas.addEventListener('mousedown', (event) => {
+            isMouseDown = true;
+            mouseX = event.clientX;
+            mouseY = event.clientY;
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isMouseDown = false;
+        });
+
+        canvas.addEventListener('mousemove', (event) => {
+            if (!isMouseDown) return;
+
+            const deltaX = event.clientX - mouseX;
+            const deltaY = event.clientY - mouseY;
+
+            cameraRotationY -= deltaX * CAMERA_ROTATION_SPEED;
+            cameraRotationX -= deltaY * CAMERA_ROTATION_SPEED;
+
+            // Clamp vertical rotation to prevent flipping
+            cameraRotationX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cameraRotationX));
+
+            mouseX = event.clientX;
+            mouseY = event.clientY;
+
+            updateCameraRotation();
+        });
+
+        // --- Event Listeners ---
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            if (!gameRunning) return;
+            if (e.key === 'ArrowLeft' || e.key === 'a') {
+                playerCar.dx = -currentPlayerSpeedX;
+            } else if (e.key === 'ArrowRight' || e.key === 'd') {
+                playerCar.dx = currentPlayerSpeedX;
+            } else if (e.key === ' ' || e.key === 'Spacebar') { // Spacebar for jump
+                jump();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (!gameRunning) return;
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ArrowRight' || e.key === 'd') {
+                playerCar.dx = 0; // Stop horizontal movement
+            }
+        });
+
+        // Touch/Button controls
+        leftButton.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // Prevent scrolling
+            if (gameRunning) playerCar.dx = -currentPlayerSpeedX;
+        });
+        leftButton.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            if (gameRunning) playerCar.dx = 0;
+        });
+        leftButton.addEventListener('mousedown', () => {
+            if (gameRunning) playerCar.dx = -currentPlayerSpeedX;
+        });
+        leftButton.addEventListener('mouseup', () => {
+            if (gameRunning) playerCar.dx = 0;
+        });
+        leftButton.addEventListener('mouseleave', () => { // For mouse drag off button
+            if (gameRunning) playerCar.dx = 0;
+        });
+
+
+        rightButton.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (gameRunning) playerCar.dx = currentPlayerSpeedX;
+        });
+        rightButton.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            if (gameRunning) playerCar.dx = 0;
+        });
+        rightButton.addEventListener('mousedown', () => {
+            if (gameRunning) playerCar.dx = currentPlayerSpeedX;
+        });
+        rightButton.addEventListener('mouseup', () => {
+            if (gameRunning) playerCar.dx = 0;
+        });
+        rightButton.addEventListener('mouseleave', () => { // For mouse drag off button
+            if (gameRunning) playerCar.dx = 0;
+        });
+
+        jumpButton.addEventListener('touchstart', (e) => { // Jump button touch
+            e.preventDefault();
+            if (gameRunning) jump();
+        });
+        jumpButton.addEventListener('click', () => { // Jump button click
+            if (gameRunning) jump();
+        });
+
+
+        startButton.addEventListener('click', startGame);
+
+        // Initial display before game starts
+        window.onload = function () {
+            initThreeJS(); // Initialize Three.js scene
+            initializeGame(); // Initialize game state
+            messageText.innerHTML = `Welcome to 3D Car Dodging!<br>Use Arrow keys or buttons to move.<br>Press Spacebar or 'Jump' to avoid cars!<br>Drag mouse to change camera angle.`;
+            gameMessage.classList.remove('hidden');
+            // Start the animation loop even when game is paused to render the initial scene
+            animationFrameId = requestAnimationFrame(updateGame);
+        };
+    </script>
+</body>
+</html>
